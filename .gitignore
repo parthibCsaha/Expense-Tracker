@@ -1,0 +1,23 @@
+# .NET build output
+**/bin/
+**/obj/
+**/TestResults/
+**/artifacts/
+
+# Visual Studio
+.vs/
+*.suo
+*.user
+
+# Node.js
+**/node_modules/
+npm-debug.log*
+
+# Local tooling and OS files
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
