@@ -1,11 +1,12 @@
 using ExpenseTracker.Domain.Entities;
 using ExpenseTracker.Domain.Interfaces;
+using ExpenseTracker.Domain.Models;
 using ExpenseTracker.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
 namespace ExpenseTracker.Infrastructure.Repositories;
 
-public class ExpenseRepository : IExpenseRepository
+public sealed class ExpenseRepository : IExpenseRepository
 {
     private readonly AppDbContext _context;
 
@@ -14,55 +15,63 @@ public class ExpenseRepository : IExpenseRepository
         _context = context;
     }
 
-    public async Task<IEnumerable<Expense>> GetByMonthAsync(int year, int month)
+    public async Task<IReadOnlyList<Expense>> GetByMonthAsync(
+        int year,
+        int month,
+        CancellationToken cancellationToken = default)
     {
         return await _context.Expenses
+            .AsNoTracking()
             .Where(e => e.Year == year && e.Month == month)
             .OrderByDescending(e => e.Date)
-            .ToListAsync();
+            .ThenByDescending(e => e.Id)
+            .ToListAsync(cancellationToken);
     }
 
-    public async Task<Expense?> GetByIdAsync(int id)
+    public async Task<Expense?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
     {
-        return await _context.Expenses.FindAsync(id);
+        return await _context.Expenses
+            .FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
     }
 
-    public async Task<Expense> AddAsync(Expense expense)
+    public async Task<Expense> AddAsync(Expense expense, CancellationToken cancellationToken = default)
     {
-        _context.Expenses.Add(expense);
-        await _context.SaveChangesAsync();
+        await _context.Expenses.AddAsync(expense, cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
         return expense;
     }
 
-    public async Task UpdateAsync(Expense expense)
+    public async Task UpdateAsync(Expense expense, CancellationToken cancellationToken = default)
     {
         _context.Expenses.Update(expense);
-        await _context.SaveChangesAsync();
+        await _context.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task DeleteAsync(int id)
+    public async Task DeleteAsync(Expense expense, CancellationToken cancellationToken = default)
     {
-        var expense = await _context.Expenses.FindAsync(id);
-        if (expense is not null)
-        {
-            _context.Expenses.Remove(expense);
-            await _context.SaveChangesAsync();
-        }
+        _context.Expenses.Remove(expense);
+        await _context.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<IEnumerable<object>> GetMonthSummariesAsync(int year)
+    public async Task<IReadOnlyList<MonthlyExpenseSummary>> GetYearlySummaryAsync(
+        int year,
+        CancellationToken cancellationToken = default)
     {
-        return await _context.Expenses
+        // SQLite does not support Sum on decimal directly in SQL; project Amount to double or group after selecting minimal fields
+        var rows = await _context.Expenses
+            .AsNoTracking()
             .Where(e => e.Year == year)
+            .Select(e => new { e.Month, e.Amount })
+            .ToListAsync(cancellationToken);
+
+        return rows
             .GroupBy(e => e.Month)
-            .Select(g => new
-            {
-                Month = g.Key,
-                Year = year,
-                TotalExpense = g.Sum(e => e.Amount),
-                ExpenseCount = g.Count()
-            })
-            .OrderBy(x => x.Month)
-            .ToListAsync<object>();
+            .Select(g => new MonthlyExpenseSummary(
+                year,
+                g.Key,
+                g.Sum(x => x.Amount),
+                g.Count()))
+            .OrderBy(s => s.Month)
+            .ToList();
     }
 }

@@ -1,5 +1,3 @@
-using ExpenseTracker.Application.Interfaces;
-using ExpenseTracker.Application.Services;
 using ExpenseTracker.Domain.Interfaces;
 using ExpenseTracker.Infrastructure.Data;
 using ExpenseTracker.Infrastructure.Repositories;
@@ -13,11 +11,13 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
+        var connectionString = configuration.GetConnectionString("DefaultConnection")
+            ?? "Data Source=expenses.db";
+
         services.AddDbContext<AppDbContext>(options =>
-            options.UseSqlite(configuration.GetConnectionString("DefaultConnection")));
+            options.UseSqlite(connectionString));
 
         services.AddScoped<IExpenseRepository, ExpenseRepository>();
-        services.AddScoped<IExpenseService, ExpenseService>();
 
         return services;
     }

@@ -6,7 +6,7 @@ namespace ExpenseTracker.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public class ExpensesController : ControllerBase
+public sealed class ExpensesController : ControllerBase
 {
     private readonly IExpenseService _expenseService;
 
@@ -15,56 +15,70 @@ public class ExpensesController : ControllerBase
         _expenseService = expenseService;
     }
 
-    // GET api/expenses/2026/11
     [HttpGet("{year:int}/{month:int}")]
-    public async Task<ActionResult<IEnumerable<ExpenseDto>>> GetByMonth(int year, int month)
+    [ProducesResponseType(typeof(IReadOnlyList<ExpenseDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<IReadOnlyList<ExpenseDto>>> GetByMonth(
+        int year,
+        int month,
+        CancellationToken cancellationToken)
     {
-        if (month < 1 || month > 12) return BadRequest("Month must be between 1 and 12.");
-        var expenses = await _expenseService.GetExpensesByMonthAsync(year, month);
+        var expenses = await _expenseService.GetExpensesByMonthAsync(year, month, cancellationToken);
         return Ok(expenses);
     }
 
-    // GET api/expenses/5
     [HttpGet("{id:int}")]
-    public async Task<ActionResult<ExpenseDto>> GetById(int id)
+    [ProducesResponseType(typeof(ExpenseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ExpenseDto>> GetById(int id, CancellationToken cancellationToken)
     {
-        var expense = await _expenseService.GetExpenseByIdAsync(id);
-        if (expense is null) return NotFound();
+        var expense = await _expenseService.GetExpenseByIdAsync(id, cancellationToken);
         return Ok(expense);
     }
 
-    // POST api/expenses/2026/11
     [HttpPost("{year:int}/{month:int}")]
-    public async Task<ActionResult<ExpenseDto>> Create(int year, int month, [FromBody] CreateExpenseDto dto)
+    [ProducesResponseType(typeof(ExpenseDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ExpenseDto>> Create(
+        int year,
+        int month,
+        [FromBody] CreateExpenseDto dto,
+        CancellationToken cancellationToken)
     {
-        if (month < 1 || month > 12) return BadRequest("Month must be between 1 and 12.");
-        var created = await _expenseService.CreateExpenseAsync(year, month, dto);
+        var created = await _expenseService.CreateExpenseAsync(year, month, dto, cancellationToken);
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }
 
-    // PUT api/expenses/5
     [HttpPut("{id:int}")]
-    public async Task<ActionResult<ExpenseDto>> Update(int id, [FromBody] UpdateExpenseDto dto)
+    [ProducesResponseType(typeof(ExpenseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ExpenseDto>> Update(
+        int id,
+        [FromBody] UpdateExpenseDto dto,
+        CancellationToken cancellationToken)
     {
-        var updated = await _expenseService.UpdateExpenseAsync(id, dto);
-        if (updated is null) return NotFound();
+        var updated = await _expenseService.UpdateExpenseAsync(id, dto, cancellationToken);
         return Ok(updated);
     }
 
-    // DELETE api/expenses/5
     [HttpDelete("{id:int}")]
-    public async Task<IActionResult> Delete(int id)
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
     {
-        var deleted = await _expenseService.DeleteExpenseAsync(id);
-        if (!deleted) return NotFound();
+        await _expenseService.DeleteExpenseAsync(id, cancellationToken);
         return NoContent();
     }
 
-    // GET api/expenses/summary/2026
     [HttpGet("summary/{year:int}")]
-    public async Task<ActionResult<IEnumerable<MonthSummaryDto>>> GetMonthlySummary(int year)
+    [ProducesResponseType(typeof(IReadOnlyList<MonthSummaryDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<IReadOnlyList<MonthSummaryDto>>> GetMonthlySummary(
+        int year,
+        CancellationToken cancellationToken)
     {
-        var summaries = await _expenseService.GetMonthSummariesAsync(year);
+        var summaries = await _expenseService.GetMonthSummariesAsync(year, cancellationToken);
         return Ok(summaries);
     }
 }

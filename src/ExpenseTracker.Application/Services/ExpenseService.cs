@@ -1,12 +1,13 @@
 using ExpenseTracker.Application.DTOs;
 using ExpenseTracker.Application.Interfaces;
 using ExpenseTracker.Domain.Entities;
+using ExpenseTracker.Domain.Exceptions;
 using ExpenseTracker.Domain.Interfaces;
 using System.Globalization;
 
 namespace ExpenseTracker.Application.Services;
 
-public class ExpenseService : IExpenseService
+public sealed class ExpenseService : IExpenseService
 {
     private readonly IExpenseRepository _repository;
 
@@ -15,74 +16,90 @@ public class ExpenseService : IExpenseService
         _repository = repository;
     }
 
-    public async Task<IEnumerable<ExpenseDto>> GetExpensesByMonthAsync(int year, int month)
+    public async Task<IReadOnlyList<ExpenseDto>> GetExpensesByMonthAsync(
+        int year,
+        int month,
+        CancellationToken cancellationToken = default)
     {
-        var expenses = await _repository.GetByMonthAsync(year, month);
-        return expenses.Select(MapToDto);
+        ValidateYearAndMonth(year, month);
+        var expenses = await _repository.GetByMonthAsync(year, month, cancellationToken);
+        return expenses.Select(MapToDto).ToList();
     }
 
-    public async Task<ExpenseDto?> GetExpenseByIdAsync(int id)
+    public async Task<ExpenseDto> GetExpenseByIdAsync(int id, CancellationToken cancellationToken = default)
     {
-        var expense = await _repository.GetByIdAsync(id);
-        return expense is null ? null : MapToDto(expense);
-    }
+        var expense = await _repository.GetByIdAsync(id, cancellationToken)
+            ?? throw new NotFoundException(nameof(Expense), id);
 
-    public async Task<ExpenseDto> CreateExpenseAsync(int year, int month, CreateExpenseDto dto)
-    {
-        var expense = new Expense
-        {
-            Subject = dto.Subject,
-            Amount = dto.Amount,
-            Date = dto.Date,
-            Month = month,
-            Year = year,
-            CreatedAt = DateTime.UtcNow
-        };
-
-        var created = await _repository.AddAsync(expense);
-        return MapToDto(created);
-    }
-
-    public async Task<ExpenseDto?> UpdateExpenseAsync(int id, UpdateExpenseDto dto)
-    {
-        var expense = await _repository.GetByIdAsync(id);
-        if (expense is null) return null;
-
-        expense.Subject = dto.Subject;
-        expense.Amount = dto.Amount;
-        expense.Date = dto.Date;
-
-        await _repository.UpdateAsync(expense);
         return MapToDto(expense);
     }
 
-    public async Task<bool> DeleteExpenseAsync(int id)
+    public async Task<ExpenseDto> CreateExpenseAsync(
+        int year,
+        int month,
+        CreateExpenseDto dto,
+        CancellationToken cancellationToken = default)
     {
-        var expense = await _repository.GetByIdAsync(id);
-        if (expense is null) return false;
-
-        await _repository.DeleteAsync(id);
-        return true;
+        var expense = Expense.Create(dto.Subject, dto.Amount, dto.Date, year, month);
+        var created = await _repository.AddAsync(expense, cancellationToken);
+        return MapToDto(created);
     }
 
-    public async Task<IEnumerable<MonthSummaryDto>> GetMonthSummariesAsync(int year)
+    public async Task<ExpenseDto> UpdateExpenseAsync(
+        int id,
+        UpdateExpenseDto dto,
+        CancellationToken cancellationToken = default)
     {
-        // Return all 12 months with summary data
-        var summaries = new List<MonthSummaryDto>();
+        var expense = await _repository.GetByIdAsync(id, cancellationToken)
+            ?? throw new NotFoundException(nameof(Expense), id);
+
+        expense.Update(dto.Subject, dto.Amount, dto.Date);
+        await _repository.UpdateAsync(expense, cancellationToken);
+        return MapToDto(expense);
+    }
+
+    public async Task DeleteExpenseAsync(int id, CancellationToken cancellationToken = default)
+    {
+        var expense = await _repository.GetByIdAsync(id, cancellationToken)
+            ?? throw new NotFoundException(nameof(Expense), id);
+
+        await _repository.DeleteAsync(expense, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<MonthSummaryDto>> GetMonthSummariesAsync(
+        int year,
+        CancellationToken cancellationToken = default)
+    {
+        if (year < 1900 || year > 2100)
+            throw new DomainValidationException("Year must be between 1900 and 2100.");
+
+        var aggregated = await _repository.GetYearlySummaryAsync(year, cancellationToken);
+        var byMonth = aggregated.ToDictionary(s => s.Month);
+
+        var summaries = new List<MonthSummaryDto>(12);
         for (int m = 1; m <= 12; m++)
         {
-            var expenses = await _repository.GetByMonthAsync(year, m);
-            var list = expenses.ToList();
+            byMonth.TryGetValue(m, out var entry);
             summaries.Add(new MonthSummaryDto
             {
                 Month = m,
                 Year = year,
-                MonthName = CultureInfo.CurrentCulture.DateTimeFormat.GetMonthName(m),
-                TotalExpense = list.Sum(e => e.Amount),
-                ExpenseCount = list.Count
+                MonthName = CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(m),
+                TotalExpense = entry?.TotalExpense ?? 0m,
+                ExpenseCount = entry?.ExpenseCount ?? 0
             });
         }
+
         return summaries;
+    }
+
+    private static void ValidateYearAndMonth(int year, int month)
+    {
+        if (year < 1900 || year > 2100)
+            throw new DomainValidationException("Year must be between 1900 and 2100.");
+
+        if (month < 1 || month > 12)
+            throw new DomainValidationException("Month must be between 1 and 12.");
     }
 
     private static ExpenseDto MapToDto(Expense expense) => new()
