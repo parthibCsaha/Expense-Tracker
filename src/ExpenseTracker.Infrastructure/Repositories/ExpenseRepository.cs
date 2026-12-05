@@ -57,21 +57,16 @@ public sealed class ExpenseRepository : IExpenseRepository
         int year,
         CancellationToken cancellationToken = default)
     {
-        // SQLite does not support Sum on decimal directly in SQL; project Amount to double or group after selecting minimal fields
-        var rows = await _context.Expenses
+        return await _context.Expenses
             .AsNoTracking()
             .Where(e => e.Year == year)
-            .Select(e => new { e.Month, e.Amount })
-            .ToListAsync(cancellationToken);
-
-        return rows
             .GroupBy(e => e.Month)
             .Select(g => new MonthlyExpenseSummary(
                 year,
                 g.Key,
-                g.Sum(x => x.Amount),
+                g.Sum(e => e.Amount),
                 g.Count()))
             .OrderBy(s => s.Month)
-            .ToList();
+            .ToListAsync(cancellationToken);
     }
 }

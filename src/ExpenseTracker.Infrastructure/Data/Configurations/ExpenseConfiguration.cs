@@ -8,7 +8,7 @@ public sealed class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
 {
     public void Configure(EntityTypeBuilder<Expense> builder)
     {
-        builder.ToTable("Expenses");
+        builder.ToTable("expenses");
 
         builder.HasKey(e => e.Id);
 
@@ -21,6 +21,7 @@ public sealed class ExpenseConfiguration : IEntityTypeConfiguration<Expense>
             .IsRequired();
 
         builder.Property(e => e.Date)
+            .HasColumnType("date")
             .IsRequired();
 
         builder.Property(e => e.Month)
